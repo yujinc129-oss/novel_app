@@ -391,8 +391,9 @@
     <button class="icon-btn" id="closeChapters">✕</button>
   </div>
   <div class="drawer-body" id="chapterList"></div>
-  <div style="padding:8px 10px;">
+  <div style="padding:8px 10px; display:flex; flex-direction:column; gap:6px;">
     <button class="add-chapter-btn" id="addChapterBtn">+ 새 챕터 추가</button>
+    <button class="add-chapter-btn" id="pasteImportBtn">⇩ 기존 원고 붙여넣기로 가져오기</button>
   </div>
   <div class="drawer-foot">
     <button id="exportBtn">내보내기</button>
@@ -468,6 +469,22 @@
     <div class="row" id="summaryActions" style="display:none;">
       <button class="btn-secondary" id="cancelSummary">완료 취소</button>
       <button class="btn-primary" id="confirmSummaryBtn">이 요약으로 확정</button>
+    </div>
+  </div>
+</div>
+
+<!-- 기존 원고 붙여넣기 가져오기 모달 -->
+<div class="modal-overlay" id="pasteImportModal">
+  <div class="modal">
+    <h3>기존 원고 가져오기</h3>
+    <div class="hint">이미 써둔 챕터 내용을 붙여넣으면 완결된 챕터로 등록되고, 자동으로 요약본이 생성돼요. 여러 챕터가 있다면 하나씩 반복해서 추가해주세요.</div>
+    <div class="field-label">챕터 제목</div>
+    <input type="text" id="pasteTitleInput" placeholder="예) 1장 시작">
+    <div class="field-label">챕터 원문 붙여넣기</div>
+    <textarea id="pasteContentInput" style="min-height:200px;" placeholder="여기에 기존 원고를 붙여넣으세요."></textarea>
+    <div class="row">
+      <button class="btn-secondary" id="closePasteImport">닫기</button>
+      <button class="btn-primary" id="submitPasteImport">완결 챕터로 추가</button>
     </div>
   </div>
 </div>
@@ -566,15 +583,32 @@
           <div class="ctitle">${i+1}. ${escapeHtml(c.title || '제목 없음')}</div>
           <div class="cmeta">${c.status==='done' ? '완료 · 요약본 사용됨' : '진행중 · 원문 그대로 사용됨'}</div>
         </div>
+        <button class="icon-btn" style="font-size:14px;padding:6px;" data-del="${c.id}" aria-label="삭제">✕</button>
       </div>
     `).join('');
     list.querySelectorAll('.chapter-item').forEach(el=>{
-      el.addEventListener('click', ()=>{
+      el.addEventListener('click', (e)=>{
+        if(e.target.closest('[data-del]')) return;
         state.currentChapterId = el.dataset.id;
         saveState();
         renderChapterList();
         renderMain();
         closeDrawer('ch');
+      });
+    });
+    list.querySelectorAll('[data-del]').forEach(btn=>{
+      btn.addEventListener('click', (e)=>{
+        e.stopPropagation();
+        const id = btn.dataset.del;
+        const ch = state.chapters.find(c=>c.id===id);
+        if(!confirm(`"${ch ? ch.title : '이 챕터'}"를 삭제할까요? 되돌릴 수 없어요.`)) return;
+        state.chapters = state.chapters.filter(c=>c.id!==id);
+        if(state.currentChapterId === id){
+          state.currentChapterId = state.chapters.length ? state.chapters[0].id : null;
+        }
+        saveState();
+        renderChapterList();
+        renderMain();
       });
     });
   }
@@ -713,8 +747,10 @@
   const summaryTextArea = document.getElementById('summaryTextArea');
   const summaryActions = document.getElementById('summaryActions');
   let pendingChapter = null;
+  let summaryModalContext = 'toggle'; // 'toggle' | 'import'
 
-  async function openSummaryModal(ch){
+  async function openSummaryModal(ch, context){
+    summaryModalContext = context || 'toggle';
     pendingChapter = ch;
     summaryModal.classList.add('show');
     summaryLoadingView.style.display = 'flex';
@@ -735,6 +771,7 @@
   document.getElementById('cancelSummary').onclick = ()=>{
     summaryModal.classList.remove('show');
     pendingChapter = null;
+    if(summaryModalContext === 'import') openPasteImportModal();
   };
   document.getElementById('confirmSummaryBtn').onclick = ()=>{
     if(!pendingChapter) return;
@@ -744,7 +781,36 @@
     renderMain();
     renderChapterList();
     summaryModal.classList.remove('show');
+    const wasImport = summaryModalContext === 'import';
     pendingChapter = null;
+    if(wasImport) openPasteImportModal();
+  };
+
+  // ---------- 기존 원고 붙여넣기로 가져오기 ----------
+  const pasteImportModal = document.getElementById('pasteImportModal');
+  const pasteTitleInput = document.getElementById('pasteTitleInput');
+  const pasteContentInput = document.getElementById('pasteContentInput');
+
+  function openPasteImportModal(){
+    pasteTitleInput.value = `${state.chapters.length+1}장`;
+    pasteContentInput.value = '';
+    pasteImportModal.classList.add('show');
+  }
+  document.getElementById('pasteImportBtn').onclick = openPasteImportModal;
+  document.getElementById('closePasteImport').onclick = ()=> pasteImportModal.classList.remove('show');
+  document.getElementById('submitPasteImport').onclick = ()=>{
+    const title = pasteTitleInput.value.trim() || `${state.chapters.length+1}장`;
+    const content = pasteContentInput.value;
+    if(!content.trim()){
+      alert('붙여넣을 원고 내용이 비어있어요.');
+      return;
+    }
+    const ch = { id: uid(), title, content, summary:'', status:'draft' };
+    state.chapters.push(ch);
+    saveState();
+    renderChapterList();
+    pasteImportModal.classList.remove('show');
+    openSummaryModal(ch, 'import');
   };
 
   // ---------- 드로어 열기/닫기 ----------
