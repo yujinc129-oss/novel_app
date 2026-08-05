@@ -1,0 +1,18 @@
+{
+  "name": "원고지 - 나만의 소설 창작 노트",
+  "short_name": "원고지",
+  "description": "설정집과 챕터를 관리하며 AI와 함께 소설을 이어 쓰는 개인용 창작 도구",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#EFE7D8",
+  "theme_color": "#A13A2E",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
