@@ -125,6 +125,30 @@
   .status-pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ink-soft);}
   .status-pill.done{border-color:var(--sage); color:var(--sage);}
   .status-pill.done .dot{background:var(--sage);}
+  .undo-banner{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    margin-top:8px;
+    padding:8px 12px;
+    background:#EFE3D0;
+    border:1px solid var(--border);
+    border-radius:8px;
+    font-size:12.5px;
+    color:var(--ink-soft);
+  }
+  .undo-banner button{
+    background:none;
+    border:1px solid var(--seal-soft);
+    color:var(--seal);
+    border-radius:6px;
+    padding:4px 10px;
+    font-size:12px;
+    cursor:pointer;
+    flex-shrink:0;
+    font-weight:600;
+  }
 
   .editor-wrap{
     flex:1;
@@ -367,6 +391,27 @@
     overflow-y:auto;
     margin-bottom:12px;
   }
+  .undo-banner{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    background:var(--ink);
+    color:var(--paper-light);
+    padding:8px 12px;
+    border-radius:8px;
+    font-size:12.5px;
+    margin-top:8px;
+  }
+  .undo-banner button{
+    background:none;
+    border:none;
+    color:#E8B4AC;
+    font-weight:700;
+    font-size:12.5px;
+    cursor:pointer;
+    flex-shrink:0;
+  }
 </style>
 </head>
 <body>
@@ -507,6 +552,7 @@
   }
 
   let state = loadState();
+  let undoState = null; // { chapterId, previousContent } - AI 이어쓰기 "본문에 추가" 실행취소용
 
   // ---------- 유틸: 디바운스 ----------
   function debounce(fn, ms){
@@ -523,6 +569,9 @@
 
   function renderMain(){
     const ch = currentChapter();
+    if(undoState && (!ch || undoState.chapterId !== ch.id)){
+      undoState = null;
+    }
     if(!ch){
       mainArea.innerHTML = `
         <div class="empty-state">
@@ -542,6 +591,11 @@
           </span>
           <span>${ch.content.length.toLocaleString()}자</span>
         </div>
+        ${undoState && undoState.chapterId===ch.id ? `
+        <div class="undo-banner" id="undoBanner">
+          <span>방금 AI가 추가한 내용이 있어요</span>
+          <button id="undoAppendBtn">↺ 실행취소</button>
+        </div>` : ''}
       </div>
       <div class="editor-wrap">
         <textarea id="editor" placeholder="이 챕터의 내용을 쓰기 시작하세요...">${escapeHtml(ch.content)}</textarea>
@@ -550,12 +604,33 @@
     document.getElementById('titleInput').addEventListener('input', debounce(e=>{
       ch.title = e.target.value; saveState(); renderChapterList();
     }, 300));
-    document.getElementById('editor').addEventListener('input', debounce(e=>{
-      ch.content = e.target.value; saveState(); renderMain_updateCount();
-    }, 300));
+    document.getElementById('editor').addEventListener('input', function(e){
+      if(undoState && undoState.chapterId === ch.id){
+        undoState = null;
+        const banner = document.getElementById('undoBanner');
+        if(banner) banner.remove();
+      }
+      debouncedEditorSave(e.target.value);
+    });
     document.getElementById('statusPill').addEventListener('click', ()=> toggleStatus(ch));
+    const undoBtn = document.getElementById('undoAppendBtn');
+    if(undoBtn){
+      undoBtn.addEventListener('click', ()=>{
+        if(!undoState || undoState.chapterId !== ch.id) return;
+        ch.content = undoState.previousContent;
+        undoState = null;
+        saveState();
+        renderMain();
+      });
+    }
     updateFabState();
   }
+
+  const debouncedEditorSave = debounce((val)=>{
+    const ch = currentChapter();
+    if(!ch) return;
+    ch.content = val; saveState(); renderMain_updateCount();
+  }, 300);
 
   function renderMain_updateCount(){
     const ch = currentChapter();
@@ -728,6 +803,7 @@
   document.getElementById('appendBtn').onclick = ()=>{
     const ch = currentChapter();
     if(!ch) return;
+    undoState = { chapterId: ch.id, previousContent: ch.content };
     ch.content = ch.content + (ch.content && !ch.content.endsWith('\n') ? '\n\n' : '') + lastAiResult;
     saveState();
     renderMain();
