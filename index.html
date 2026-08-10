@@ -497,6 +497,7 @@
     <div id="aiResultView" style="display:none;">
       <div class="ai-result" id="aiResultText"></div>
       <div class="row">
+        <button class="btn-secondary" id="editInstructionBtn">지시 수정</button>
         <button class="btn-secondary" id="regenBtn">다시 생성</button>
         <button class="btn-primary" id="appendBtn">본문에 추가</button>
       </div>
@@ -800,6 +801,10 @@
   document.getElementById('runAiBtn').onclick = runAi;
   document.getElementById('regenBtn').onclick = runAi;
   document.getElementById('cancelAi').onclick = closeAiModal;
+  document.getElementById('editInstructionBtn').onclick = ()=>{
+    aiResultView.style.display = 'none';
+    aiIdleView.style.display = 'block';
+  };
   document.getElementById('appendBtn').onclick = ()=>{
     const ch = currentChapter();
     if(!ch) return;
