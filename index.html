@@ -71,6 +71,12 @@
     justify-content:center;
     letter-spacing:0.02em;
   }
+  .brand-btn{background:none;border:none;color:inherit;font-family:inherit;cursor:pointer;min-width:0;}
+  .brand-btn #brandName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:48vw;}
+  .project-item{display:flex;align-items:center;gap:10px;padding:12px 10px;border-radius:10px;cursor:pointer;margin-bottom:4px;border:1px solid var(--border);background:var(--paper);}
+  .project-item.active{border-color:var(--seal);background:var(--paper-light);}
+  .project-item .pname{flex:1;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .project-item .pmeta{font-size:11px;color:var(--ink-soft);}
   .brand .seal-dot{
     width:10px;height:10px;border-radius:50%;background:var(--seal);
     box-shadow:0 0 0 2px var(--paper-light), 0 0 0 3px var(--seal);
@@ -418,7 +424,7 @@
 <div class="app">
   <div class="topbar">
     <button class="icon-btn" id="openChapters" aria-label="챕터 목록">☰</button>
-    <div class="brand"><span class="seal-dot"></span>원고지</div>
+    <button class="brand brand-btn" id="openProjects" aria-label="작품 선택"><span class="seal-dot"></span><span id="brandName">원고지</span><span style="font-size:11px;opacity:.6;">▾</span></button>
     <button class="icon-btn" id="openBible" aria-label="설정집">冊</button>
     <button class="icon-btn" id="openSettings" aria-label="설정">⚙</button>
   </div>
@@ -519,6 +525,19 @@
   </div>
 </div>
 
+<!-- 작품 선택 모달 -->
+<div class="modal-overlay" id="projectModal">
+  <div class="modal">
+    <h3>내 작품</h3>
+    <div class="hint">작품마다 설정집과 챕터가 따로 저장돼요. 작품을 눌러 전환하세요.</div>
+    <div id="projectList" style="margin-bottom:12px;"></div>
+    <div class="row">
+      <button class="btn-secondary" id="closeProjects">닫기</button>
+      <button class="btn-primary" id="addProjectBtn">+ 새 작품</button>
+    </div>
+  </div>
+</div>
+
 <!-- 기존 원고 붙여넣기 가져오기 모달 -->
 <div class="modal-overlay" id="pasteImportModal">
   <div class="modal">
@@ -541,12 +560,40 @@
 
   function uid(){ return 'c_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
 
+  function pid(){ return 'p_' + Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+  function newProject(name){
+    return { id: pid(), name: name || '새 작품', settingsBible:'', chapters:[], currentChapterId:null };
+  }
+
+  // 저장 데이터 → 작품(projects) 구조로 정규화 (예전 단일 작품 형식도 자동 변환)
+  function makeState(raw){
+    raw = raw || {};
+    const s = { apiKey: raw.apiKey || '', model: raw.model || 'gemini-2.5-flash', projects: [], currentProjectId: null };
+    if(Array.isArray(raw.projects) && raw.projects.length){
+      s.projects = raw.projects;
+      s.currentProjectId = raw.projects.some(p=>p.id===raw.currentProjectId) ? raw.currentProjectId : raw.projects[0].id;
+    } else {
+      const p = newProject('내 소설');
+      p.settingsBible = raw.settingsBible || '';
+      p.chapters = Array.isArray(raw.chapters) ? raw.chapters : [];
+      p.currentChapterId = raw.currentChapterId || null;
+      s.projects = [p];
+      s.currentProjectId = p.id;
+    }
+    // 기존 코드가 state.chapters 등을 그대로 쓰도록, 현재 작품에 연결된 (저장되지 않는) 접근자 정의
+    const active = ()=> s.projects.find(p=>p.id===s.currentProjectId);
+    ['chapters','settingsBible','currentChapterId'].forEach(k=>{
+      Object.defineProperty(s, k, { enumerable:false, configurable:true, get(){ return active()[k]; }, set(v){ active()[k] = v; } });
+    });
+    return s;
+  }
+
   function loadState(){
     try{
       const raw = localStorage.getItem(STORAGE_KEY);
-      if(raw) return JSON.parse(raw);
+      if(raw) return makeState(JSON.parse(raw));
     }catch(e){ console.error('load error', e); }
-    return { apiKey:'', model:'gemini-2.5-flash', settingsBible:'', chapters:[], currentChapterId:null };
+    return makeState(null);
   }
   function saveState(){
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -927,6 +974,74 @@
     closeDrawer('bible');
   };
 
+  // ---------- 작품(프로젝트) 관리 ----------
+  const projectModal = document.getElementById('projectModal');
+  function updateBrand(){
+    const p = state.projects.find(x=>x.id===state.currentProjectId);
+    document.getElementById('brandName').textContent = p ? p.name : '원고지';
+  }
+  function renderProjectList(){
+    const list = document.getElementById('projectList');
+    list.innerHTML = state.projects.map(p=>`
+      <div class="project-item ${p.id===state.currentProjectId?'active':''}" data-id="${p.id}">
+        <div style="flex:1;overflow:hidden;">
+          <div class="pname">${escapeHtml(p.name)}</div>
+          <div class="pmeta">챕터 ${p.chapters.length}개</div>
+        </div>
+        <button class="icon-btn" style="font-size:15px;padding:6px;" data-rename="${p.id}" aria-label="이름 변경">✎</button>
+        <button class="icon-btn" style="font-size:14px;padding:6px;" data-delp="${p.id}" aria-label="삭제">✕</button>
+      </div>`).join('');
+    list.querySelectorAll('.project-item').forEach(el=>{
+      el.addEventListener('click', (e)=>{
+        if(e.target.closest('[data-rename],[data-delp]')) return;
+        switchProject(el.dataset.id);
+      });
+    });
+    list.querySelectorAll('[data-rename]').forEach(btn=>{
+      btn.addEventListener('click', (e)=>{
+        e.stopPropagation();
+        const p = state.projects.find(x=>x.id===btn.dataset.rename);
+        const name = prompt('작품 이름', p.name);
+        if(name === null || !name.trim()) return;
+        p.name = name.trim();
+        saveState(); updateBrand(); renderProjectList();
+      });
+    });
+    list.querySelectorAll('[data-delp]').forEach(btn=>{
+      btn.addEventListener('click', (e)=>{
+        e.stopPropagation();
+        if(state.projects.length <= 1){ alert('작품이 하나뿐이라 삭제할 수 없어요.'); return; }
+        const p = state.projects.find(x=>x.id===btn.dataset.delp);
+        if(!confirm(`"${p.name}" 작품과 그 안의 모든 챕터·설정집을 삭제할까요? 되돌릴 수 없어요.`)) return;
+        state.projects = state.projects.filter(x=>x.id!==p.id);
+        if(state.currentProjectId === p.id){
+          state.currentProjectId = state.projects[0].id;
+          undoState = null;
+          renderChapterList(); renderMain();
+        }
+        saveState(); updateBrand(); renderProjectList();
+      });
+    });
+  }
+  function switchProject(id){
+    state.currentProjectId = id;
+    undoState = null;
+    saveState();
+    updateBrand();
+    renderChapterList();
+    renderMain();
+    projectModal.classList.remove('show');
+  }
+  document.getElementById('openProjects').onclick = ()=>{ renderProjectList(); projectModal.classList.add('show'); };
+  document.getElementById('closeProjects').onclick = ()=> projectModal.classList.remove('show');
+  document.getElementById('addProjectBtn').onclick = ()=>{
+    const name = prompt('새 작품 이름을 입력해주세요.', `작품 ${state.projects.length+1}`);
+    if(name === null) return;
+    const p = newProject(name.trim() || `작품 ${state.projects.length+1}`);
+    state.projects.push(p);
+    switchProject(p.id);
+  };
+
   // ---------- 설정 모달 ----------
   const settingsModal = document.getElementById('settingsModal');
   document.getElementById('openSettings').onclick = ()=>{
@@ -961,9 +1076,29 @@
     reader.onload = ()=>{
       try{
         const parsed = JSON.parse(reader.result);
-        if(!confirm('현재 데이터를 불러온 백업으로 덮어씁니다. 계속할까요?')) return;
-        state = Object.assign({apiKey:'', model:'gemini-2.5-flash', settingsBible:'', chapters:[], currentChapterId:null}, parsed);
+        if(Array.isArray(parsed.projects) && parsed.projects.length){
+          // 여러 작품이 담긴 전체 백업 → 전체 덮어쓰기
+          if(!confirm('모든 작품 데이터를 불러온 백업으로 덮어씁니다. 계속할까요?')) return;
+          const keepKey = state.apiKey, keepModel = state.model;
+          state = makeState(parsed);
+          if(!state.apiKey) state.apiKey = keepKey;
+          if(!parsed.model) state.model = keepModel;
+        } else if(Array.isArray(parsed.chapters)){
+          // 예전 단일 작품 형식 → 덮어쓰지 않고 새 작품으로 추가
+          const name = prompt('이 파일을 새 작품으로 추가합니다. 작품 이름을 입력해주세요.', '가져온 작품');
+          if(name === null) return;
+          const p = newProject(name.trim() || '가져온 작품');
+          p.settingsBible = parsed.settingsBible || '';
+          p.chapters = parsed.chapters;
+          p.currentChapterId = parsed.currentChapterId || null;
+          state.projects.push(p);
+          state.currentProjectId = p.id;
+        } else {
+          throw new Error('bad');
+        }
+        undoState = null;
         saveState();
+        updateBrand();
         renderChapterList();
         renderMain();
         closeDrawer('ch');
@@ -984,6 +1119,7 @@
   document.body.appendChild(fab);
 
   // ---------- 초기 렌더 ----------
+  updateBrand();
   renderChapterList();
   renderMain();
 
