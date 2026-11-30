@@ -1,4 +1,5 @@
-const CACHE_NAME = 'wonwonji-v1';
+// v2: 네트워크 우선(항상 최신 파일 확인) + 오프라인일 때만 캐시 사용
+const CACHE_NAME = 'wonwonji-v2';
 const ASSETS = ['./index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -18,12 +19,23 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  const url = new URL(event.request.url);
-  // Gemini API 호출(외부 도메인)은 항상 네트워크로 보냄 (캐시하지 않음)
-  if (url.origin !== self.location.origin) {
+  const req = event.request;
+  const url = new URL(req.url);
+  // Gemini API 등 외부 도메인 요청과 GET 이외의 요청은 건드리지 않음
+  if (req.method !== 'GET' || url.origin !== self.location.origin) {
     return;
   }
   event.respondWith(
-    caches.match(event.request).then((cached) => cached || fetch(event.request))
+    fetch(req, { cache: 'no-cache' })
+      .then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      })
+      .catch(() =>
+        caches.match(req).then((cached) => cached || caches.match('./index.html'))
+      )
   );
 });
